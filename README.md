@@ -17,7 +17,7 @@ The layout adapts to landscape or portrait. When music plays, the sensors shrink
 |---|---|---|
 | Sensor + MPRIS server (Python stdlib only, `127.0.0.1:8765`) | `panel/server.py` | `~/.local/share/sensor-panel/` |
 | Panel page (polls `/api` every second) | `panel/panel.html` | `~/.local/share/sensor-panel/` |
-| Theme stylesheets (`synthwave`, `cyber`, `classic`) and bundled fonts | `panel/themes/` | `~/.local/share/sensor-panel/themes/` |
+| Theme stylesheets (`synthwave`, `gauges`, `cyber`, `classic`) and bundled fonts | `panel/themes/` | `~/.local/share/sensor-panel/themes/` |
 | Launcher (starts server, opens a dedicated Chrome app window) | `panel/launch.sh` | `~/.local/share/sensor-panel/` |
 | KWin window rule (pins the window over the panel, never takes focus) | `kwin/sensorpanel.kwinrule` | `~/.config/kwinrulesrc` |
 | KWin script: make the main monitor active at login and move stray windows off the panel for 2 min | `kwin/primary-screen-at-login/` | `~/.local/share/kwin/scripts/` |
@@ -48,9 +48,10 @@ Notes:
 
 ## Themes
 
-The panel ships with three looks, which share the same markup and script:
+The panel ships with four looks, which share the same page and script:
 
 - **`synthwave`** (default): "Nightdrive", a sleek neon purple and blue dashboard on an 80s horizon grid. See [DESIGN-synthwave.md](DESIGN-synthwave.md). Its fonts (Oxanium, Michroma; SIL OFL) are bundled in `panel/themes/fonts/`.
+- **`gauges`**: an instrument cluster in blue, violet and magenta. Three dials (RAM, CPU, GPU) sit between two columns of tiles. The CPU and GPU dials are rev counters: the needle and lit ring follow the clock speed, the inner ring and bottom readout show load, and the centre shows temperature. The tiles show SSD temperature, CPU and GPU power, peak core clock, GPU hotspot and voltage (with a minute of history), the time and network speed. Readings the machine doesn't expose show "–".
 - **`cyber`**: the "Cyberpunk Bazzite" design in [DESIGN.md](DESIGN.md).
 - **`classic`**: the original blue/red/purple cards. `panel/themes/classic.css` is the original stylesheet, unchanged.
 

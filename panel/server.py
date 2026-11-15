@@ -48,6 +48,67 @@ CPU_MAX_MHZ = max(
 ) / 1000
 
 
+# Readings that are a rate of change (CPU load, power from an energy counter, network speed) need the previous
+# sample. Several pages can poll at once, so a rate younger than MIN_RATE_SECS is reused instead of recomputed.
+MIN_RATE_SECS = 0.5
+_prev = {}  # key -> (time, counters, rate)
+
+
+def rate(key, counters, fn):
+    """fn(previous counters, current counters, seconds between them) -> rate, or None on the first sample."""
+    now, p = time.time(), _prev.get(key)
+    if p and now - p[0] < MIN_RATE_SECS:
+        return p[2]
+    try:
+        r = fn(p[1], counters, now - p[0]) if p else None
+    except (ZeroDivisionError, TypeError):
+        r = p[2] if p else None
+    _prev[key] = (now, counters, r)
+    return r
+
+
+def per_sec(scale=1.0):
+    # A counter that went backwards wrapped or was reset: keep the last rate for that sample.
+    return lambda a, b, dt: (b - a) / dt * scale if b >= a else None
+
+
+def cpu_load():
+    f = read("/proc/stat", "").splitlines()
+    if not f:
+        return None
+    v = [int(x) for x in f[0].split()[1:9]]
+    idle, total = v[3] + v[4], sum(v)
+    return rate("cpu_load", (idle, total), lambda a, b, dt: 100 * (1 - (b[0] - a[0]) / (b[1] - a[1])))
+
+
+def cpu_power():
+    # Package power in watts, from the socket energy counter (zenergy on AMD; RAPL where it's readable).
+    for h in hwmon_by_name("zenergy"):
+        for lp in glob.glob(f"{h}/energy*_label"):
+            if read(lp, "").startswith("Esocket"):
+                e = read(lp.replace("_label", "_input"))
+                if e:
+                    return rate("cpu_power", int(e), per_sec(1e-6))
+    e = read("/sys/class/powercap/intel-rapl:0/energy_uj")
+    return rate("cpu_power", int(e), per_sec(1e-6)) if e else None
+
+
+def hottest(name, kind="temp1_input"):
+    temps = [int(t) / 1000 for t in (read(f"{h}/{kind}") for h in hwmon_by_name(name)) if t]
+    return max(temps) if temps else None
+
+
+def network():
+    # Bytes per second on the interface that holds the default route.
+    iface = next((l.split()[0] for l in read("/proc/net/route", "").splitlines()[1:]
+                  if len(l.split()) > 1 and l.split()[1] == "00000000"), None)
+    if not iface:
+        return {"down": None, "up": None}
+    rx, tx = (read(f"/sys/class/net/{iface}/statistics/{k}_bytes") for k in ("rx", "tx"))
+    return {"down": rate("net_rx", int(rx), per_sec()) if rx else None,
+            "up": rate("net_tx", int(tx), per_sec()) if tx else None}
+
+
 def sample():
     freqs = [int(read(p, "0")) / 1000 for p in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq")]
     cpu_temp = None
@@ -55,7 +116,7 @@ def sample():
         t = labelled(CPU_HW, "temp", "Tctl") or read(f"{CPU_HW}/temp1_input")
         cpu_temp = int(t) / 1000 if t else None
 
-    gpu = {"freq": None, "freq_max": None, "temp": None, "hotspot": None, "load": None}
+    gpu = {"freq": None, "freq_max": None, "temp": None, "hotspot": None, "load": None, "power": None, "volt": None}
     if GPU_HW:
         f = labelled(GPU_HW, "freq", "sclk")
         gpu["freq"] = int(f) / 1e6 if f else None
@@ -67,6 +128,10 @@ def sample():
         gpu["hotspot"] = int(j) / 1000 if j else None
         b = read(f"{GPU_HW}/device/gpu_busy_percent")
         gpu["load"] = int(b) if b else None
+        w = read(f"{GPU_HW}/power1_average") or read(f"{GPU_HW}/power1_input")
+        gpu["power"] = int(w) / 1e6 if w else None
+        v = labelled(GPU_HW, "in", "vddgfx")
+        gpu["volt"] = int(v) / 1000 if v else None
 
     mem = {}
     for line in read("/proc/meminfo", "").splitlines():
@@ -80,9 +145,13 @@ def sample():
             "freq_peak": max(freqs) if freqs else None,
             "freq_max": CPU_MAX_MHZ or None,
             "temp": cpu_temp,
+            "load": cpu_load(),
+            "power": cpu_power(),
         },
         "gpu": gpu,
-        "ram": {"used": (total - avail) / 1048576, "total": total / 1048576},
+        "ram": {"used": (total - avail) / 1048576, "total": total / 1048576, "temp": hottest("spd5118")},
+        "ssd": {"temp": hottest("nvme")},
+        "net": network(),
         "music": now_playing,
     }
 

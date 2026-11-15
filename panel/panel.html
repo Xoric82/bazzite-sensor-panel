@@ -72,6 +72,39 @@
     </div>
   </section>
   </div>
+
+  <!-- Instrument cluster for gauge themes: three dials and two columns of tiles. It stays hidden unless the
+       theme's stylesheet shows it (and hides .sensors). The dials' SVG is built by the script below. -->
+  <div class="cluster" hidden>
+    <div class="side left">
+      <div class="tile"><span class="t-label">SSD Temp</span>
+        <span class="t-value"><span id="g-ssd">–</span><span class="t-unit">°C</span></span></div>
+      <div class="tile"><span class="t-label">CPU Power</span>
+        <span class="t-value"><span id="g-cpu-w">–</span><span class="t-unit">W</span></span>
+        <svg class="spark" id="g-cpu-w-spark" viewBox="0 0 60 20" preserveAspectRatio="none"><path class="area"/><path class="line"/></svg></div>
+      <div class="tile"><span class="t-label">Peak Core</span>
+        <span class="t-value"><span id="g-peak">–</span><span class="t-unit">GHz</span></span>
+        <svg class="spark" id="g-peak-spark" viewBox="0 0 60 20" preserveAspectRatio="none"><path class="area"/><path class="line"/></svg></div>
+      <div class="tile"><span class="t-label">Time</span>
+        <span class="t-value" id="g-time">–</span><span class="t-sub" id="g-date"></span></div>
+    </div>
+    <div class="dial ram" id="dial-ram"></div>
+    <div class="dial cpu" id="dial-cpu"></div>
+    <div class="dial gpu" id="dial-gpu"></div>
+    <div class="side right">
+      <div class="tile"><span class="t-label">GPU Hotspot</span>
+        <span class="t-value"><span id="g-hotspot">–</span><span class="t-unit">°C</span></span></div>
+      <div class="tile"><span class="t-label">GPU Power</span>
+        <span class="t-value"><span id="g-gpu-w">–</span><span class="t-unit">W</span></span>
+        <svg class="spark" id="g-gpu-w-spark" viewBox="0 0 60 20" preserveAspectRatio="none"><path class="area"/><path class="line"/></svg></div>
+      <div class="tile"><span class="t-label">GPU Voltage</span>
+        <span class="t-value"><span id="g-gpu-v">–</span><span class="t-unit">V</span></span>
+        <svg class="spark" id="g-gpu-v-spark" viewBox="0 0 60 20" preserveAspectRatio="none"><path class="area"/><path class="line"/></svg></div>
+      <div class="tile net"><span class="t-label">Network</span>
+        <span class="t-net"><i class="down"></i><span id="g-net-down">–</span></span>
+        <span class="t-net"><i class="up"></i><span id="g-net-up">–</span></span></div>
+    </div>
+  </div>
 </main>
 <script>
   const $ = id => document.getElementById(id);
@@ -119,7 +152,104 @@
     }
   }
 
+  // ---- Instrument cluster (gauge themes) ----
+  // A dial is a rev counter: a 270° scale from bottom-left to bottom-right with a needle and a lit outer ring
+  // for the main value, a thin inner ring for a 0-100% value, and readouts on the centre plate.
+  const SWEEP = 270, RED_FROM = 0.88;
+  const dials = {};
+
+  function buildDial(id, { max, step, tick = v => v, caption, label, smallLabel, pctLabel }) {
+    const polar = (f, r) => { const a = (-225 + SWEEP * f) * Math.PI / 180; return [r * Math.cos(a), r * Math.sin(a)]; };
+    const arc = (cls, r, from, to) => `<circle class="${cls}" r="${r}" pathLength="360" transform="rotate(135)"
+      stroke-dasharray="0 ${SWEEP * from} ${SWEEP * (to - from)} 360"/>`;
+    let marks = "";
+    const minor = 5, n = Math.round(max / step) * minor;
+    for (let i = 0; i <= n; i++) {
+      const f = i / n, major = i % minor === 0, [x1, y1] = polar(f, major ? 66 : 70), [x2, y2] = polar(f, 76);
+      marks += `<line class="d-tick${major ? " major" : ""}${f >= RED_FROM ? " red" : ""}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+      if (major) { const [x, y] = polar(f, 58); marks += `<text class="d-num" x="${x}" y="${y}">${tick(i / minor * step)}</text>`; }
+    }
+    let cuts = "";  // dark radial cuts that split the outer ring into segments
+    for (let i = 1; i < 30; i++) { const [x1, y1] = polar(i / 30, 80), [x2, y2] = polar(i / 30, 96); cuts += `<line class="d-cut" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`; }
+    $(id).innerHTML = `<svg viewBox="-100 -100 200 200">
+      <circle class="d-back" r="99"/>
+      ${arc("d-track", 88, 0, 1)}${arc("d-red", 88, RED_FROM, 1)}${arc("d-lit", 88, 0, 0)}${cuts}
+      ${marks}
+      ${arc("d-ring-track", 51, 0, 1)}${arc("d-ring", 51, 0, 0)}
+      <circle class="d-plate" r="47"/>
+      <g class="d-needle"><line y1="-50" y2="-94"/></g>
+      <text class="d-label" y="-24">${label}</text>
+      <text class="d-big" y="8">–</text>
+      <text class="d-small-label" y="21">${smallLabel}</text>
+      <text class="d-small" y="35">–</text>
+      <text class="d-cap" y="62">${caption}</text>
+      <text class="d-pct-label" y="73">${pctLabel}</text>
+      <text class="d-pct" y="89">–</text>
+    </svg>`;
+    const q = sel => $(id).querySelector(sel);
+    dials[id] = { max, lit: q(".d-lit"), ring: q(".d-ring"), needle: q(".d-needle"), big: q(".d-big"), small: q(".d-small"), pct: q(".d-pct"), svg: q("svg") };
+  }
+
+  // value: on the dial's scale (needle + lit ring). pct: 0-100 (inner ring + bottom readout). state: ok | warm | hot.
+  function setDial(id, { value, pct: p, big, small, state }) {
+    const d = dials[id], f = Math.max(0, Math.min(1, (value || 0) / d.max));
+    d.needle.style.transform = `rotate(${-135 + SWEEP * f}deg)`;
+    d.lit.setAttribute("stroke-dasharray", `${SWEEP * f} 360`);
+    d.ring.setAttribute("stroke-dasharray", `${SWEEP * Math.max(0, Math.min(100, p || 0)) / 100} 360`);
+    d.big.textContent = big; d.small.textContent = small; d.pct.textContent = p == null ? "–" : fmt(p) + "%";
+    d.svg.dataset.state = state || "ok"; d.svg.classList.toggle("redline", f >= RED_FROM);
+  }
+
+  const HISTORY = 60, history = {};
+  function spark(id, v) {
+    const h = history[id] ||= [];
+    if (v == null) return;
+    h.push(v); if (h.length > HISTORY) h.shift();
+    const lo = Math.min(...h), hi = Math.max(...h), pad = Math.max((hi - lo) * 0.15, hi * 0.02, 1e-6);
+    const y = x => 19 - 18 * (x - (lo - pad)) / (hi - lo + 2 * pad);
+    const pts = h.map((x, i) => `${(HISTORY - h.length + i).toFixed(1)},${y(x).toFixed(2)}`);
+    const el = $(id);
+    el.querySelector(".line").setAttribute("d", "M" + pts.join("L"));
+    el.querySelector(".area").setAttribute("d", `M${HISTORY - h.length},20L${pts.join("L")}L${HISTORY - 1},20Z`);
+  }
+
+  const tempState = t => t >= 85 ? "hot" : t >= 70 ? "warm" : "ok";
+  const rateText = b => b == null ? "–" : b >= 1e6 ? (b / 1e6).toFixed(2) + " MB/s" : (b / 1e3).toFixed(1) + " KB/s";
+  const niceStep = (max, steps) => steps.find(s => max / s <= 7) || steps[steps.length - 1];
+
+  function renderCluster({ cpu, gpu, ram, ssd, net }) {
+    if (!dials["dial-cpu"]) {
+      const cpuMax = Math.ceil((cpu.freq_max || 5000) / 1000) * 1000;
+      buildDial("dial-cpu", { max: cpuMax, step: 1000, tick: v => v / 1000, caption: "GHz", label: "CPU Temp", smallLabel: "CPU Clock", pctLabel: "Load" });
+      const gStep = niceStep(gpu.freq_max || 3000, [250, 500, 1000]), gpuMax = Math.ceil((gpu.freq_max || 3000) / gStep) * gStep;
+      buildDial("dial-gpu", { max: gpuMax, step: gStep, tick: v => v / 100, caption: "MHz ×100", label: "GPU Temp", smallLabel: "GPU Clock", pctLabel: "Load" });
+      const rStep = niceStep(ram.total, [1, 2, 4, 8, 16, 32, 64]), ramMax = Math.ceil(ram.total / rStep) * rStep;
+      buildDial("dial-ram", { max: ramMax, step: rStep, caption: "GB", label: "RAM Used", smallLabel: "RAM Temp", pctLabel: "Used" });
+    }
+    setDial("dial-cpu", { value: cpu.freq, pct: cpu.load, big: fmt(cpu.temp) + "°", small: fmt(cpu.freq / 1000, 2) + " GHz", state: tempState(cpu.temp) });
+    setDial("dial-gpu", { value: gpu.freq, pct: gpu.load, big: fmt(gpu.temp) + "°", small: fmt(gpu.freq) + " MHz",
+      state: tempState(gpu.hotspot != null ? gpu.hotspot - 15 : gpu.temp) });
+    const rp = pct(ram.used, ram.total);
+    setDial("dial-ram", { value: ram.used, pct: rp, big: fmt(ram.used, 1), small: ram.temp == null ? "–" : fmt(ram.temp) + "°C",
+      state: rp >= 90 ? "hot" : rp >= 75 ? "warm" : "ok" });
+
+    $("g-ssd").textContent = fmt(ssd?.temp);
+    $("g-cpu-w").textContent = fmt(cpu.power, 1); spark("g-cpu-w-spark", cpu.power);
+    $("g-peak").textContent = fmt(cpu.freq_peak / 1000, 2); spark("g-peak-spark", cpu.freq_peak);
+    $("g-hotspot").textContent = fmt(gpu.hotspot ?? gpu.temp);
+    $("g-gpu-w").textContent = fmt(gpu.power, 1); spark("g-gpu-w-spark", gpu.power);
+    $("g-gpu-v").textContent = fmt(gpu.volt, 3); spark("g-gpu-v-spark", gpu.volt);
+    $("g-net-down").textContent = rateText(net?.down); $("g-net-up").textContent = rateText(net?.up);
+  }
+
+  function renderClock() {
+    const now = new Date();
+    $("g-time").textContent = now.toLocaleTimeString("en-GB");
+    $("g-date").textContent = now.toLocaleDateString("en-GB").replaceAll("/", ".");
+  }
+
   async function tick() {
+    renderClock();
     try {
       const d = await (await fetch("/api", { cache: "no-store", headers: { "X-Sensor-Panel": "1" } })).json();
       const { cpu, gpu, ram } = d;
@@ -144,6 +274,7 @@
       setBar("ram-bar", rp, loadColor(rp));
       setBar("ram-pct-bar", rp, loadColor(rp));
 
+      renderCluster(d);
       renderMusic(d.music);
     } catch (e) { /* server restarting; try again next tick */ }
   }

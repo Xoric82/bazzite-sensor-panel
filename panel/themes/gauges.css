@@ -1,0 +1,139 @@
+/* Gauges theme: an instrument cluster. Three overlapping dials (RAM, CPU, GPU) between two columns of tiles,
+   in electric blue, violet and magenta on black. The CPU and GPU dials are rev counters for their clock speed.
+   It shows panel.html's .cluster markup and hides the .sensors cards the other themes use. */
+@font-face { font-family: "Oxanium"; src: url("fonts/Oxanium.woff2") format("woff2"); font-weight: 200 800; font-display: block; }
+@font-face { font-family: "Michroma"; src: url("fonts/Michroma.woff2") format("woff2"); font-weight: 400; font-display: block; }
+
+:root {
+  --bg: #04050d; --plate: #12162e; --plate-hi: #262c4c;
+  --blue: #2f86ff; --blue-deep: #14245f; --violet: #9a4dff; --magenta: #ff3fc8; --red: #ff2b5e; --red-deep: #5a1030;
+  --ink: #f5f7ff; --ink-2: #aab2d6; --steel: 190, 198, 225;
+  /* Names the shared markup and script use */
+  --cpu: var(--blue); --gpu: var(--violet); --ram: var(--magenta);
+  --ok: var(--blue); --warm: var(--magenta); --hot: var(--red);
+  --digits: "Oxanium", "Fira Code", ui-monospace, sans-serif;
+  --wide: "Michroma", "Oxanium", sans-serif;
+  --side-dial: 78vmin; --main-dial: 92vmin; --overlap: 10vmin; --under: 30vmin;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; cursor: none; background: var(--bg); color: var(--ink);
+  font-family: var(--digits); font-variant-numeric: tabular-nums; }
+main { display: grid; width: 100%; height: 100%; padding: 2vmin; align-items: center;
+  grid-template-columns: 1fr auto auto auto 1fr; grid-template-rows: 100%; }
+.sensors { display: none; }
+.cluster { display: contents; }
+.side.left, .music { grid-area: 1 / 1; }
+.dial.ram { grid-area: 1 / 2; } .dial.cpu { grid-area: 1 / 3; } .dial.gpu { grid-area: 1 / 4; }
+.side.right { grid-area: 1 / 5; }
+
+/* ---- Dials (SVG user units: the dial is 200 across) ---- */
+.dial { width: var(--side-dial); aspect-ratio: 1; z-index: 1; }
+.dial.cpu { width: var(--main-dial); margin: 0 calc(-1 * var(--overlap)); z-index: 2; }
+.dial svg { display: block; width: 100%; height: 100%; overflow: visible;
+  filter: drop-shadow(0 0 1.4vmin color-mix(in srgb, var(--blue) 50%, transparent)); }
+.dial circle { fill: none; }
+.dial .d-back { fill: var(--bg); stroke: var(--blue); stroke-width: .8; }
+.d-track, .d-lit, .d-red { stroke-width: 13; }
+.d-track { stroke: var(--blue-deep); }
+.d-red { stroke: var(--red-deep); }
+.d-lit { stroke: var(--blue); transition: stroke-dasharray .8s cubic-bezier(.2, .9, .3, 1), stroke .3s; }
+.redline .d-lit { stroke: var(--magenta); }
+.d-cut { stroke: var(--bg); stroke-width: 1.3; }
+.d-tick { stroke: var(--ink-2); stroke-width: .7; }
+.d-tick.major { stroke: var(--ink); stroke-width: 1.5; }
+.d-tick.red { stroke: var(--red); }
+.d-ring-track, .d-ring { stroke-width: 2.6; }
+.d-ring-track { stroke: color-mix(in srgb, var(--magenta) 22%, transparent); }
+.d-ring { stroke: var(--magenta); transition: stroke-dasharray .8s cubic-bezier(.2, .9, .3, 1); }
+.dial .d-plate { fill: var(--plate); stroke: color-mix(in srgb, var(--blue) 45%, transparent); stroke-width: .6; }
+.dial.cpu .d-plate { fill: var(--plate-hi); }
+.d-needle { transition: transform .8s cubic-bezier(.2, .9, .3, 1); filter: drop-shadow(0 0 2px var(--red)); }
+.d-needle line { stroke: var(--red); stroke-width: 2.4; stroke-linecap: round; }
+.dial text { text-anchor: middle; fill: var(--ink); }
+.d-num { font: 600 8px var(--digits); fill: var(--ink-2); dominant-baseline: central; }
+.d-label { font: 7px var(--wide); }
+.d-big { font: 700 31px var(--digits); }
+.d-small-label { font: 5.4px var(--wide); fill: var(--ink-2); }
+.d-small { font: 600 12.5px var(--digits); }
+.d-cap { font: 500 6px var(--digits); fill: var(--ink-2); letter-spacing: .08em; }
+.d-pct-label { font: 5px var(--wide); fill: var(--ink-2); }
+.d-pct { font: 700 13px var(--digits); }
+.dial svg[data-state="warm"] .d-big { fill: var(--warm); }
+.dial svg[data-state="hot"] .d-big { fill: var(--hot); }
+
+/* ---- Side tiles: they run on under the dials, so the dials' curve is their inner edge ---- */
+.side { align-self: stretch; display: grid; grid-template-rows: repeat(4, 1fr); gap: .8vmin; overflow: hidden; min-width: 0; }
+.side.left { margin-right: calc(-1 * var(--under)); border-radius: 7vmin 0 0 7vmin / 36% 0 0 36%; }
+.side.right { margin-left: calc(-1 * var(--under)); border-radius: 0 7vmin 7vmin 0 / 0 36% 36% 0; text-align: right; }
+.tile { --band: var(--violet); position: relative; display: flex; flex-direction: column; justify-content: center; gap: .4vmin;
+  min-height: 0; padding: 1vmin var(--under) 1vmin 7.5vmin;
+  background: linear-gradient(90deg, rgba(var(--steel), .46), rgba(var(--steel), .16) 34%, transparent 62%); }
+.side.right .tile { padding: 1vmin 7.5vmin 1vmin var(--under); align-items: flex-end;
+  background: linear-gradient(270deg, rgba(var(--steel), .46), rgba(var(--steel), .16) 34%, transparent 62%); }
+.tile:nth-child(n+3) { --band: var(--blue); }
+.tile::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 2.6vmin;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--band) 70%, white), var(--band)); }
+.side.right .tile::before { left: auto; right: 0; }
+.t-label { font: 3.3vmin var(--wide); white-space: nowrap; }
+.t-value { font: 700 8.6vmin/1 var(--digits); white-space: nowrap; }
+.t-unit { font-size: 4.2vmin; font-weight: 600; color: var(--magenta); margin-left: .8vmin; }
+.t-sub { font: 500 3.6vmin var(--digits); color: var(--ink-2); }
+.tile:has(.spark) { justify-content: flex-start; }
+.tile:has(.spark) .t-value { font-size: 6.4vmin; }
+.spark { position: absolute; left: 7.5vmin; bottom: .8vmin; width: 34vmin; height: 6.4vmin; }
+.side.right .spark { left: auto; right: 7.5vmin; }
+.spark .line { fill: none; stroke: var(--magenta); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.spark .area { fill: color-mix(in srgb, var(--magenta) 26%, transparent); }
+.t-net { display: flex; align-items: center; gap: 1.6vmin; font: 600 4.8vmin/1.2 var(--digits); white-space: nowrap; }
+.t-net i { border: 1.5vmin solid transparent; border-top: 0; border-bottom: 2.4vmin solid var(--ink); }
+.t-net i.down { transform: rotate(180deg); }
+
+/* ---- Now playing: takes the left column's place ---- */
+.music { display: none; position: relative; align-self: stretch; overflow: hidden; min-width: 0;
+  margin-right: calc(-1 * var(--under)); border-radius: 7vmin 0 0 7vmin / 36% 0 0 36%;
+  background: linear-gradient(90deg, rgba(var(--steel), .3), rgba(var(--steel), .1) 34%, transparent 62%); }
+.music::before { content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: 3.2vmin;
+  background: linear-gradient(180deg, var(--violet), var(--blue)); }
+.music .bg { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: .35;
+  filter: blur(5vmin) saturate(1.3); mask-image: linear-gradient(90deg, #000 30%, transparent 62%); }
+.music .inner { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2vmin;
+  padding: 2vmin var(--under) 2vmin 7vmin; }
+.music .art { width: 30vmin; aspect-ratio: 1; flex: none; object-fit: cover; border: .4vmin solid var(--blue);
+  box-shadow: 0 0 2vmin color-mix(in srgb, var(--blue) 50%, transparent); background: var(--plate) center/40% no-repeat; }
+.music .art.empty { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23aab2d6'%3E%3Cpath d='M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z'/%3E%3C/svg%3E"); }
+.music .meta { min-width: 0; width: 38vmin; display: flex; flex-direction: column; gap: .8vmin; }
+.music .np { font: 2.2vmin var(--wide); color: var(--ink-2); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music .song { font: 700 5vmin/1.12 var(--digits); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere; }
+.music .artist { font: 600 3.8vmin var(--digits); color: var(--magenta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music .album { display: none; }
+.music .progress { display: flex; align-items: center; gap: 1.4vmin; font: 500 3vmin var(--digits); color: var(--ink-2); }
+.music .bar { flex: 1; height: 1vmin; background: var(--blue-deep); }
+.music .fill { height: 100%; width: 0; background: var(--magenta); transition: width 1s linear; }
+body.playing .music { display: block; }
+body.playing .side.left { display: none; }
+
+/* ---- Portrait: CPU dial on top, RAM and GPU below it, the tile columns underneath ---- */
+@media (orientation: portrait) {
+  :root { --side-dial: 48vmin; --main-dial: 66vmin; --under: 3vmin; }
+  main { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto 1fr; column-gap: 2vmin; justify-items: center; }
+  .dial.cpu { grid-area: 1 / 1 / 2 / 3; margin: 0; }
+  .dial.ram { grid-area: 2 / 1; margin-top: -8vmin; } .dial.gpu { grid-area: 2 / 2; margin-top: -8vmin; }
+  .side.left, .music { grid-area: 3 / 1; } .side.right { grid-area: 3 / 2; }
+  .side, .music { justify-self: stretch; margin: 2vmin 0 0 !important; border-radius: 0 !important; }
+  .tile, .side.right .tile { flex-direction: row; align-items: center; justify-content: space-between; gap: 2vmin; padding: 0 3vmin 0 6vmin; }
+  .side.right .tile { flex-direction: row-reverse; padding: 0 6vmin 0 3vmin; }
+  .t-label { font-size: 2.3vmin; }
+  .t-value, .tile:has(.spark) .t-value { font-size: 5vmin; }
+  .t-unit { font-size: 2.8vmin; } .t-sub { display: none; }
+  .tile:has(.spark) { justify-content: space-between; }
+  .spark { left: 6vmin; width: 24vmin; height: 3vmin; bottom: .4vmin; opacity: .7; }
+  .side.right .spark { right: 6vmin; }
+  .tile.net { justify-content: space-between; } .tile.net .t-label { display: none; }
+  .t-net { font-size: 3vmin; gap: 1vmin; } .t-net i { border-width: 1vmin; border-bottom-width: 1.6vmin; }
+  .music .inner { flex-direction: row; align-items: center; padding: 2vmin 2vmin 2vmin 6vmin; }
+  .music .art { width: 16vmin; }
+  .music .meta { width: auto; flex: 1; }
+  .music .song { font-size: 4vmin; -webkit-line-clamp: 2; } .music .artist { font-size: 3vmin; }
+  .music .bg { mask-image: none; }
+}

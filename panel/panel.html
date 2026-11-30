@@ -104,6 +104,20 @@
         <span class="t-net"><i class="down"></i><span id="g-net-down">–</span></span>
         <span class="t-net"><i class="up"></i><span id="g-net-up">–</span></span></div>
     </div>
+    <!-- Replaces the right column while Claude is working (on this PC, or on the same account elsewhere). -->
+    <div class="side right claude">
+      <div class="tile"><span class="t-label">Claude</span>
+        <span class="t-value" id="c-model">–</span><span class="t-sub" id="c-project"></span></div>
+      <div class="tile limit" id="c-5h"><span class="t-label">5-Hour Limit</span>
+        <span class="t-value"><span id="c-5h-pct">–</span><span class="t-unit">%</span></span>
+        <span class="t-bar"><i id="c-5h-bar"></i></span><span class="t-sub" id="c-5h-reset"></span></div>
+      <div class="tile limit" id="c-7d"><span class="t-label">Weekly Limit</span>
+        <span class="t-value"><span id="c-7d-pct">–</span><span class="t-unit">%</span></span>
+        <span class="t-bar"><i id="c-7d-bar"></i></span><span class="t-sub" id="c-7d-reset"></span></div>
+      <div class="tile"><span class="t-label">Output Tokens</span>
+        <span class="t-value"><span id="c-today">–</span><span class="t-unit">today</span></span>
+        <svg class="spark" id="c-rate-spark" viewBox="0 0 60 20" preserveAspectRatio="none"><path class="area"/><path class="line"/></svg></div>
+    </div>
   </div>
 </main>
 <script>
@@ -242,6 +256,36 @@
     $("g-net-down").textContent = rateText(net?.down); $("g-net-up").textContent = rateText(net?.up);
   }
 
+  // ---- Claude ----
+  const CLAUDE_HOLD_MS = 120000;  // keep the Claude column up this long after activity stops
+  let claudeSeen = 0;
+  const kTokens = n => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
+  function untilText(ts) {
+    if (!ts) return "";
+    const s = Math.max(0, ts - Date.now() / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+    if (s >= 86400) return "resets " + new Date(ts * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    return `resets in ${h ? h + "h " : ""}${m}m`;
+  }
+  function setLimit(key, w) {
+    const p = w?.pct;
+    $(`c-${key}-pct`).textContent = fmt(p);
+    $(`c-${key}-bar`).style.width = Math.max(0, Math.min(100, p || 0)) + "%";
+    $(`c-${key}-reset`).textContent = untilText(w?.resets_at);
+    $(`c-${key}`).dataset.state = p >= 90 ? "hot" : p >= 75 ? "warm" : "ok";
+  }
+  function renderClaude(c) {
+    if (!c) return;
+    if (c.active) claudeSeen = Date.now();
+    document.body.classList.toggle("claude", Date.now() - claudeSeen < CLAUDE_HOLD_MS);
+    const remote = c.where === "elsewhere";
+    $("c-model").textContent = remote ? "Remote" : c.model || "–";
+    $("c-project").textContent = remote ? "another device" : c.project || "";
+    setLimit("5h", c.limits?.five_hour);
+    setLimit("7d", c.limits?.seven_day);
+    $("c-today").textContent = kTokens(c.today_output);
+    spark("c-rate-spark", c.output_per_min);
+  }
+
   function renderClock() {
     const now = new Date();
     $("g-time").textContent = now.toLocaleTimeString("en-GB");
@@ -275,6 +319,7 @@
       setBar("ram-pct-bar", rp, loadColor(rp));
 
       renderCluster(d);
+      renderClaude(d.claude);
       renderMusic(d.music);
     } catch (e) { /* server restarting; try again next tick */ }
   }

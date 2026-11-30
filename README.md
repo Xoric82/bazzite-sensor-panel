@@ -31,6 +31,10 @@ Notes:
 - **Window matching:** Flatpak Chrome gives every window the class `com.google.Chrome`, so the KWin rule and script recognise the panel by its title `SensorPanel` (the `<title>` in `panel.html`). Keep the two in sync.
 - **Watchdog:** if the panel page stops polling for 60 s (e.g. Chrome's renderer died) while the panel window is still open, the server restarts it.
 - **Health check:** `curl -s http://127.0.0.1:8765/health` reports how long ago the panel last polled.
+- **Claude column (gauges theme):** while Claude is working, the right-hand tiles show the model and project, your 5-hour and weekly plan limits with reset times, and output tokens today. It switches back two minutes after activity stops.
+  - *Activity on this PC* comes from Claude Code's session logs in `~/.claude/projects/` (the CLI and the desktop app's Code tab both write them).
+  - *Limits* come from `https://api.anthropic.com/api/oauth/usage`, the endpoint Claude Code's `/usage` reads. It is not a public API and may change. The server reads the login token from `~/.claude/.credentials.json` on each poll (every 1–3 minutes), never refreshes it and never sends it to the page. If you haven't used Claude Code for a few hours the token expires and the limits stay at their last values until you next use it.
+  - *Other devices* on the same account count towards the same limits. When the 5-hour limit rises with nothing running here, the column shows "Remote". That only reacts once a whole percent has been used, so it lags.
 - **Game Mode:** gamescope only drives one output, so the panel is blank there. It works in Desktop Mode.
 
 ## Requirements
@@ -51,7 +55,7 @@ Notes:
 The panel ships with four looks, which share the same page and script:
 
 - **`synthwave`** (default): "Nightdrive", a sleek neon purple and blue dashboard on an 80s horizon grid. See [DESIGN-synthwave.md](DESIGN-synthwave.md). Its fonts (Oxanium, Michroma; SIL OFL) are bundled in `panel/themes/fonts/`.
-- **`gauges`**: an instrument cluster in blue, violet and magenta. Three dials (RAM, CPU, GPU) sit between two columns of tiles. The CPU and GPU dials are rev counters: the needle and lit ring follow the clock speed, the inner ring and bottom readout show load, and the centre shows temperature. The tiles show SSD temperature, CPU and GPU power, peak core clock, GPU hotspot and voltage (with a minute of history), the time and network speed. Readings the machine doesn't expose show "–".
+- **`gauges`**: an instrument cluster in blue, violet and magenta. Three dials (RAM, CPU, GPU) sit between two columns of tiles. The CPU and GPU dials are rev counters: the needle and lit ring follow the clock speed, the inner ring and bottom readout show load, and the centre shows temperature. The tiles show SSD temperature, CPU and GPU power, peak core clock, GPU hotspot and voltage (with a minute of history), the time and network speed. Readings the machine doesn't expose show "–". While Claude is working, a Claude column replaces the right-hand tiles (see below).
 - **`cyber`**: the "Cyberpunk Bazzite" design in [DESIGN.md](DESIGN.md).
 - **`classic`**: the original blue/red/purple cards. `panel/themes/classic.css` is the original stylesheet, unchanged.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tiny sensor server: serves panel.html, its theme stylesheets and a JSON endpoint read from sysfs/procfs."""
-import glob, json, os, re, signal, subprocess, threading, time, urllib.parse
+import datetime, glob, json, os, re, signal, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -152,8 +152,148 @@ def sample():
         "ram": {"used": (total - avail) / 1048576, "total": total / 1048576, "temp": hottest("spd5118")},
         "ssd": {"temp": hottest("nvme")},
         "net": network(),
+        "claude": claude_status(),
         "music": now_playing,
     }
+
+
+# ---- Claude (Claude Code session logs on this machine + the account's plan limits) --------------
+
+CLAUDE_DIR = os.path.expanduser("~/.claude")
+ACTIVE_SECS = 120          # Claude counts as active this long after its last logged message
+ELSEWHERE_SECS = 300       # ...or this long after the 5-hour limit last went up with nothing running here
+LIMITS_URL = "https://api.anthropic.com/api/oauth/usage"  # what Claude Code's /usage reads; not a public API
+
+claude_lock = threading.Lock()
+claude_msgs = {}           # (message id, request id) -> (time, output tokens, session id); today only
+claude_last = {"at": 0, "model": None, "project": None, "session": None}
+claude_limits = {"data": None, "at": 0, "rose_at": 0}
+
+
+def _iso(ts):
+    try:
+        return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return None
+
+
+def _model_name(m):
+    # claude-opus-5-5 -> Opus 5.5
+    p = (m or "").removeprefix("claude-").split("-")
+    nums = [x for x in p[1:] if x.isdigit() and len(x) < 3]
+    return f"{p[0].title()} {'.'.join(nums)}".strip() if p and p[0] else None
+
+
+def watch_claude_logs():
+    """Tail ~/.claude/projects/**/*.jsonl. Each reply is logged once per content block, so dedupe by message id."""
+    offsets, day = {}, None
+    while True:
+        today = datetime.date.today()
+        midnight = datetime.datetime.combine(today, datetime.time()).timestamp()
+        if today != day:
+            day = today
+            with claude_lock:
+                claude_msgs.clear()
+            offsets = {}
+        for f in glob.glob(f"{CLAUDE_DIR}/projects/**/*.jsonl", recursive=True):
+            try:
+                st = os.stat(f)
+            except OSError:
+                continue
+            if st.st_mtime < midnight or offsets.get(f) == st.st_size:
+                continue
+            start = offsets.get(f, 0) if offsets.get(f, 0) <= st.st_size else 0
+            try:
+                with open(f, "rb") as fh:
+                    fh.seek(start)
+                    chunk = fh.read()
+            except OSError:
+                continue
+            end = chunk.rfind(b"\n") + 1  # leave a half-written last line for next time
+            offsets[f] = start + end
+            for line in chunk[:end].splitlines():
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                t = _iso(d.get("timestamp"))
+                if not t or t < midnight or d.get("type") not in ("user", "assistant"):
+                    continue
+                m = d.get("message") if isinstance(d.get("message"), dict) else {}
+                with claude_lock:
+                    if t >= claude_last["at"]:
+                        claude_last.update(at=t, session=d.get("sessionId"),
+                                           project=os.path.basename(d.get("cwd") or "") or claude_last["project"])
+                        if m.get("model") and not m["model"].startswith("<"):
+                            claude_last["model"] = _model_name(m["model"])
+                    u = m.get("usage")
+                    if d.get("type") == "assistant" and u:
+                        claude_msgs[(m.get("id"), d.get("requestId"))] = (t, u.get("output_tokens") or 0, d.get("sessionId"))
+        time.sleep(3)
+
+
+def _read_token():
+    # Claude Code refreshes this token and rewrites the file; only read it, never refresh it here.
+    try:
+        with open(f"{CLAUDE_DIR}/.credentials.json") as f:
+            o = json.load(f).get("claudeAiOauth", {})
+    except (OSError, ValueError):
+        return None
+    return o.get("accessToken") if o.get("expiresAt", 0) / 1000 > time.time() + 30 else None
+
+
+def poll_claude_limits():
+    wait = 0
+    while True:
+        time.sleep(wait)
+        active = time.time() - max(claude_last["at"], claude_limits["rose_at"]) < ELSEWHERE_SECS
+        wait = 60 if active else 180
+        token = _read_token()
+        if not token:
+            continue
+        req = urllib.request.Request(LIMITS_URL, headers={
+            "Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20", "User-Agent": "bazzite-sensor-panel"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                d = json.load(r)
+        except urllib.error.HTTPError as e:
+            wait = 600 if e.code == 429 else wait
+            continue
+        except (OSError, ValueError):
+            continue
+
+        def window(k):
+            w = d.get(k) or {}
+            return {"pct": w.get("utilization"), "resets_at": _iso(w.get("resets_at"))} if w else None
+        spend = (d.get("spend") or {})
+        money = lambda o: o["amount_minor"] / 10 ** o.get("exponent", 2) if o and o.get("amount_minor") is not None else None
+        limits = {"five_hour": window("five_hour"), "seven_day": window("seven_day"),
+                  "extra": {"used": money(spend.get("used")), "limit": money(spend.get("limit")),
+                            "currency": (spend.get("used") or {}).get("currency")} if spend.get("enabled") else None}
+        with claude_lock:
+            old = (claude_limits["data"] or {}).get("five_hour") or {}
+            new = limits["five_hour"] or {}
+            if old.get("pct") is not None and new.get("pct") is not None and new["pct"] > old["pct"]:
+                claude_limits["rose_at"] = time.time()
+            claude_limits.update(data=limits, at=time.time())
+
+
+def claude_status():
+    now = time.time()
+    with claude_lock:
+        here = now - claude_last["at"] < ACTIVE_SECS
+        elsewhere = not here and now - claude_limits["rose_at"] < ELSEWHERE_SECS
+        msgs = list(claude_msgs.values())
+        session = claude_last["session"]
+        return {
+            "active": here or elsewhere, "where": "here" if here else "elsewhere" if elsewhere else None,
+            "model": claude_last["model"], "project": claude_last["project"],
+            "session_output": sum(o for _, o, s in msgs if s == session) if session else None,
+            "today_output": sum(o for _, o, _ in msgs),
+            "output_per_min": sum(o for t, o, _ in msgs if now - t < 60),
+            "limits": claude_limits["data"],
+            "limits_age": round(now - claude_limits["at"]) if claude_limits["at"] else None,
+        }
 
 
 # ---- Now playing (MPRIS over D-Bus, via busctl) -----------------------------------------------
@@ -346,5 +486,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=poll_music, daemon=True).start()
+    threading.Thread(target=watch_claude_logs, daemon=True).start()
+    threading.Thread(target=poll_claude_limits, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

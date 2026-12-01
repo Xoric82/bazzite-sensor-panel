@@ -2,6 +2,8 @@
 
 A full-screen hardware monitor for a small secondary display (a 1280×400 HDMI "sensor panel") on Bazzite / KDE Plasma 6 (Wayland).
 
+![The gauges theme: RAM, CPU and GPU dials between two columns of tiles](docs/screenshots/gauges.png)
+
 It shows:
 
 - **CPU**: average clock speed (with peak core) and Tctl temperature (`k10temp`)
@@ -67,6 +69,42 @@ mkdir -p ~/.config/sensor-panel && echo cyber > ~/.config/sensor-panel/theme
 ```
 
 Delete that file (or write `synthwave`) to go back to the default. `SENSOR_PANEL_THEME=classic` works too for a one-off launch. The git tag `classic-design` marks the last commit before themes existed.
+
+### Screenshots
+
+These were taken at the panel's real size (1280×400) with sample readings, not a live machine.
+
+**`gauges`**, idle, then with the Claude column (Claude working on this PC):
+
+![gauges theme, idle](docs/screenshots/gauges.png)
+![gauges theme with the Claude column: model, project, 5-hour and weekly limits, output tokens](docs/screenshots/gauges-claude.png)
+
+**`gauges`** under load, with Claude running on another device and the 5-hour limit at 92%. Readings in the red zone turn the dial rings magenta and hot values red:
+
+![gauges theme under load with the Claude column in its remote state](docs/screenshots/gauges-claude-remote.png)
+
+**`gauges`** while music plays (now playing takes the left column):
+
+![gauges theme with now playing in the left column](docs/screenshots/gauges-music.png)
+
+**`gauges`** in portrait (800×1200), with music and Claude:
+
+<img src="docs/screenshots/gauges-portrait.png" alt="gauges theme in portrait" width="400">
+
+**`synthwave`**, idle and with music:
+
+![synthwave theme, idle](docs/screenshots/synthwave.png)
+![synthwave theme with now playing](docs/screenshots/synthwave-music.png)
+
+**`cyber`**, idle and with music:
+
+![cyber theme, idle](docs/screenshots/cyber.png)
+![cyber theme with now playing](docs/screenshots/cyber-music.png)
+
+**`classic`**, idle and with music:
+
+![classic theme, idle](docs/screenshots/classic.png)
+![classic theme with now playing](docs/screenshots/classic-music.png)
 
 ## Adapting to your setup
 
